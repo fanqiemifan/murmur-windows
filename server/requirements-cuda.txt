@@ -1,0 +1,6 @@
+# Optional NVIDIA GPU acceleration for faster-whisper on Windows (CUDA 12 runtime DLLs).
+# Install into server\.venv after requirements.txt:
+#   .venv\Scripts\python.exe -m pip install -r requirements-cuda.txt
+# The server's WHISPER_DEVICE=auto picks CUDA automatically when cublas64_12.dll can be loaded.
+nvidia-cublas-cu12==12.9.2.10
+nvidia-cudnn-cu12==9.29.0.40

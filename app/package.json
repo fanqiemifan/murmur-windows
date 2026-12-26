@@ -1,0 +1,78 @@
+{
+  "name": "murmur-windows",
+  "productName": "Murmur",
+  "version": "0.1.0",
+  "description": "Windows dictation that also keeps your stray thoughts — Windows port of murmur (Electron client + local faster-whisper server)",
+  "main": "main.js",
+  "author": "murmur-windows contributors",
+  "license": "GPL-3.0-or-later",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "dev": "electron . --dev",
+    "pack": "electron-builder --dir",
+    "dist": "electron-builder --win"
+  },
+  "dependencies": {
+    "koffi": "^3.5.1",
+    "uiohook-napi": "^1.5.5",
+    "ws": "^8.23.4"
+  },
+  "devDependencies": {
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0"
+  },
+  "build": {
+    "appId": "dev.murmur.windows",
+    "productName": "Murmur",
+    "copyright": "GPL-3.0-or-later · based on murmur by Joye Huang",
+    "directories": {
+      "output": "dist",
+      "buildResources": "assets"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "preload-overlay.js",
+      "lib/**/*",
+      "renderer/**/*",
+      "assets/**/*"
+    ],
+    "extraResources": [
+      {
+        "from": "../server",
+        "to": "server",
+        "filter": [
+          "**/*",
+          "!**/.venv/**",
+          "!**/__pycache__/**",
+          "!**/.pytest_cache/**",
+          "!**/.env"
+        ]
+      }
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "assets/icon.ico"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Murmur"
+    }
+  },
+  "allowScripts": {
+    "koffi@3.5.1": true,
+    "uiohook-napi@1.5.5": true,
+    "electron-winstaller@5.4.0": true
+  }
+}

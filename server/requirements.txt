@@ -1,0 +1,17 @@
+# Windows port: MLX (mlx-speech) only runs on Apple silicon, so local recognition uses
+# faster-whisper (CTranslate2) on Windows CPU or NVIDIA GPU. Everything else matches upstream.
+fastapi==0.168.1
+uvicorn==0.58.0
+websockets==17.4
+python-multipart==0.0.35
+requests==2.34.2
+huggingface_hub==1.33.0
+numpy==2.5.5
+pypinyin==0.55.0
+soundfile==0.14.0
+faster-whisper==1.2.1
+zhconv==1.4.3
+
+# Optional NVIDIA GPU acceleration (CUDA 12 runtime DLLs, installed from PyPI; takes ~1 GB):
+#   pip install nvidia-cublas-cu12 nvidia-cudnn-cu12
+# Leave WHISPER_DEVICE=auto: the server picks CUDA only when cuBLAS actually loads, else CPU int8.

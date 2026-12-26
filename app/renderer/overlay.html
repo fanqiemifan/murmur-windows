@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:;" />
+  <title>Murmur</title>
+  <link rel="stylesheet" href="overlay.css" />
+</head>
+<body>
+  <div id="card" class="card" data-mode="dictation" data-state="idle">
+    <div class="glow"></div>
+    <div class="top">
+      <div class="status-group">
+        <span id="dot" class="dot"></span>
+        <div class="status-text-wrap">
+          <div id="statusText" class="status-text">正在聆听…</div>
+          <div id="hint" class="hint">松开完成 · Esc 取消</div>
+        </div>
+      </div>
+      <div class="right-group">
+        <div id="wave" class="wave" aria-hidden="true"></div>
+        <div id="spinner" class="spinner hidden" aria-hidden="true"></div>
+        <div id="timer" class="timer">0:00</div>
+      </div>
+    </div>
+
+    <div id="previewWrap" class="preview-wrap">
+      <div id="preview" class="preview">开始说话，文字会实时出现在这里…</div>
+      <div id="liveChip" class="live-chip">实时</div>
+    </div>
+
+    <div id="actions" class="actions">
+      <button id="cancelBtn" class="btn ghost" type="button">取消 <kbd>Esc</kbd></button>
+      <div class="spacer"></div>
+      <button id="murmurBtn" class="btn soft" type="button">存为碎碎念</button>
+      <button id="finishBtn" class="btn primary" type="button">完成</button>
+    </div>
+  </div>
+  <script src="overlay.js"></script>
+</body>
+</html>
