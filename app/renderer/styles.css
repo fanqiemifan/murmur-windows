@@ -1362,6 +1362,7 @@ button { cursor: pointer; }
 .queue-row .q-chev svg { width: 10px; height: 10px; }
 .queue-row.expanded .q-chev { transform: rotate(90deg); }
 .queue-row .q-error { font-size: 11.5px; color: color-mix(in srgb, var(--danger) 82%, transparent); line-height: 1.4; }
+.queue-row .q-note { font-size: 11.5px; color: var(--text-muted); line-height: 1.4; }
 .queue-row .q-detail { padding-left: 28px; display: flex; flex-direction: column; gap: 8px; }
 .q-result { font-size: 14px; line-height: 1.65; color: var(--text); white-space: pre-wrap; word-break: break-word; user-select: text; }
 .q-original { padding: 10px; border-radius: var(--radius-medium); background: var(--surface-subtle); }

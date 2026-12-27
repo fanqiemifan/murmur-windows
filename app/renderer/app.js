@@ -1390,9 +1390,11 @@ function transcribeRowHtml(item) {
   }
   let detail = '';
   if (showDetail) {
+    const polishMissing = item.polish_error === 'no_api_key_or_empty';
+    const polishText = polishMissing ? '未配置润色 API Key，本次保留识别原文' : item.polish_error;
     detail = `<div class="q-detail">
       <div class="q-result">${esc(item.text || '')}</div>
-      ${item.polish_error ? `<div class="q-error">${icon('warning', 11)} ${esc(item.polish_error)}</div>` : ''}
+      ${polishText ? `<div class="${polishMissing ? 'q-note' : 'q-error'}">${polishMissing ? '' : `${icon('warning', 11)} `}${esc(polishText)}</div>` : ''}
       ${item.raw && item.raw !== item.text ? `<div class="q-actions">
         <button class="capsule-btn" type="button" data-action="transcribe-toggle-original" data-id="${esc(item.id)}">${icon('cursor', 13)}${item.showOriginal ? '隐藏原话' : '你说的内容'}</button>
         <button class="capsule-btn" type="button" data-action="transcribe-copy-original" data-id="${esc(item.id)}">${icon('copy', 13)}复制原话</button>
@@ -3506,7 +3508,7 @@ async function handleAction(btn, event) {
       if (resp.ok) {
         toast('已存为碎碎念', 'ok');
         refreshHealth();
-        if (state.view === 'murmurs') loadMurmurs();
+        if (state.view === 'murmurs') loadMurmurs({ full: true });
         else if (state.view === 'dashboard') renderDashboard({ preserve: true });
       } else toast(resp.error || '保存失败', 'error');
     } else if (action === 'teach-edit') {
@@ -3581,7 +3583,7 @@ async function handleAction(btn, event) {
       const resp = await apiReq('PATCH', `/v1/murmurs/${encodeURIComponent(m.id)}`, { body: { text: edited } });
       if (resp.ok) {
         toast('已更新', 'ok');
-        await loadMurmurs();
+        await loadMurmurs({ full: true });
       } else toast(resp.error || '更新失败', 'error');
     } else if (action === 'delete-murmur') {
       closePopover();
@@ -3591,7 +3593,7 @@ async function handleAction(btn, event) {
       const resp = await apiReq('DELETE', `/v1/murmurs/${encodeURIComponent(id)}`);
       if (resp.ok) {
         toast('已删除', 'ok');
-        await loadMurmurs();
+        await loadMurmurs({ full: true });
         refreshHealth();
       } else toast(resp.error || '删除失败', 'error');
     } else if (action === 'handoff-murmur') {
@@ -3607,7 +3609,7 @@ async function handleAction(btn, event) {
         if (d.ok === false) toast(d.error || '发送失败', 'error', 4500);
         else {
           toast('已发送给 Agent', 'ok');
-          await loadMurmurs();
+          await loadMurmurs({ full: true });
         }
       } else {
         toast(resp.error || '发送失败（检查设置里的 Webhook / Handoff 配置）', 'error', 5000);
@@ -4112,7 +4114,7 @@ async function init() {
     if (state.search.query.trim()) return;
     if (state.view === 'dashboard') loadDashboard();
     else if (state.view === 'history') loadHistory();
-    else if (state.view === 'murmurs') loadMurmurs();
+    else if (state.view === 'murmurs') loadMurmurs({ full: true });
     else if (state.view === 'dictionary') loadLexicon();
     else if (state.view === 'models') loadModelsData();
   });

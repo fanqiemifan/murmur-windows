@@ -144,6 +144,17 @@ class ServerManager extends EventEmitter {
       this.setStatus('connected', { health: h.data, message: '' });
       return this.getStatus();
     }
+    // A launcher (dev.ps1 / start-server.cmd) may have spawned the server moments ago and it is
+    // still binding. Give it a short grace period before spawning a duplicate that would fail
+    // with "port already in use".
+    if (!force && !this.child) {
+      await sleep(600);
+      const h2 = await this.checkHealth();
+      if (h2.ok) {
+        this.setStatus('connected', { health: h2.data, message: '' });
+        return this.getStatus();
+      }
+    }
     const paths = this.resolvePaths();
     if (!paths.dir) {
       this.setStatus('missing', {
