@@ -12,7 +12,7 @@ Licensed under **GPL-3.0-or-later**, like upstream. See [NOTICE.md](NOTICE.md) f
 
 ## Features
 
-- Hold-to-talk global hotkey (`Ctrl+Alt+Space` by default) → live overlay → automatic paste into the previous window.
+- Hold-to-talk global hotkey (right `Shift` by default; configurable) → live overlay → automatic paste into the previous window.
 - Murmurs: press `Ctrl+Alt+M` (or click “存为碎碎念” in the overlay) to save a thought to local SQLite, with tags and search.
 - LLM clean-up (DeepSeek by default, any OpenAI-compatible endpoint) with casual/formal punctuation styles.
 - Self-learning dictionary from manual corrections, plus manual add/disable/delete.

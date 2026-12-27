@@ -248,10 +248,22 @@ function trayStatusLabel() {
   return serverOk ? '就绪' : '本地服务未连接';
 }
 
+const HOTKEY_LABELS = {
+  RightShift: '右 Shift',
+  RightCtrl: '右 Ctrl',
+  RightAlt: '右 Alt',
+  RightMeta: '右 Win',
+};
+
+function hotkeyLabel(accel) {
+  const raw = String(accel || '').trim();
+  return HOTKEY_LABELS[raw] || raw;
+}
+
 function updateTrayMenu() {
   if (!tray || tray.isDestroyed()) return;
-  const hk = config.get('hotkey');
-  const mhk = config.get('murmurHotkey');
+  const hk = hotkeyLabel(config.get('hotkey'));
+  const mhk = hotkeyLabel(config.get('murmurHotkey'));
   const recording = dict.phase === 'recording' || dict.phase === 'starting';
   const menu = Menu.buildFromTemplate([
     { label: `Murmur · ${trayStatusLabel()}`, enabled: false },

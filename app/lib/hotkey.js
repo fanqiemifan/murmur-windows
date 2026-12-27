@@ -71,6 +71,27 @@ function keycodeFor(key) {
   return U[key];
 }
 
+// Single right-side modifier keys can be used on their own (hold Right Shift to talk).
+// The modifier state in uiohook's keydown event includes the pressed modifier itself,
+// so the parsed entry keeps that modifier flag set and `eventMatches` matches it.
+const MODIFIER_ONLY_KEYS = {
+  rightshift: { key: 'RightShift', keycode: 'ShiftRight', mod: 'shift' },
+  shiftright: { key: 'RightShift', keycode: 'ShiftRight', mod: 'shift' },
+  rightctrl: { key: 'RightCtrl', keycode: 'CtrlRight', mod: 'ctrl' },
+  ctrlright: { key: 'RightCtrl', keycode: 'CtrlRight', mod: 'ctrl' },
+  rightcontrol: { key: 'RightCtrl', keycode: 'CtrlRight', mod: 'ctrl' },
+  controlright: { key: 'RightCtrl', keycode: 'CtrlRight', mod: 'ctrl' },
+  rightalt: { key: 'RightAlt', keycode: 'AltRight', mod: 'alt' },
+  altright: { key: 'RightAlt', keycode: 'AltRight', mod: 'alt' },
+  rightmeta: { key: 'RightMeta', keycode: 'MetaRight', mod: 'meta' },
+  metaright: { key: 'RightMeta', keycode: 'MetaRight', mod: 'meta' },
+  rightwin: { key: 'RightMeta', keycode: 'MetaRight', mod: 'meta' },
+};
+
+function isModifierOnlyAccel(parsed) {
+  return !!(parsed && parsed.modifierOnly);
+}
+
 function formatAccel(mods, key) {
   const parts = [];
   if (mods.ctrl) parts.push('Ctrl');
@@ -82,7 +103,16 @@ function formatAccel(mods, key) {
 }
 
 function parseAccel(accel) {
-  const parts = String(accel || '').split('+').map((s) => s.trim()).filter(Boolean);
+  const raw = String(accel || '').trim();
+  const modifierOnly = MODIFIER_ONLY_KEYS[raw.toLowerCase().replace(/[\s_-]+/g, '')];
+  if (modifierOnly) {
+    const keycode = keycodeFor(modifierOnly.keycode);
+    if (keycode === undefined) return null;
+    const mods = { ctrl: false, alt: false, shift: false, meta: false };
+    mods[modifierOnly.mod] = true;
+    return { accel: modifierOnly.key, key: modifierOnly.key, keycode, modifierOnly: true, ...mods };
+  }
+  const parts = raw.split('+').map((s) => s.trim()).filter(Boolean);
   if (!parts.length) return null;
   const mods = { ctrl: false, alt: false, shift: false, meta: false };
   let key = '';
@@ -179,6 +209,9 @@ class HotkeyManager {
       if (this.usingHook) {
         this.combos[id] = { id, ...parsed };
         bound[id] = parsed.accel;
+      } else if (isModifierOnlyAccel(parsed)) {
+        // Electron's globalShortcut cannot register a bare modifier; the global hook is needed.
+        invalid.push(id);
       } else {
         try {
           const ok = globalShortcut.register(parsed.accel, () => this.onDown(id));
@@ -230,4 +263,4 @@ class HotkeyManager {
   }
 }
 
-module.exports = { HotkeyManager, parseAccel, canonicalKey, formatAccel };
+module.exports = { HotkeyManager, parseAccel, canonicalKey, formatAccel, isModifierOnlyAccel };

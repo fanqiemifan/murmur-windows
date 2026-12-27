@@ -280,6 +280,19 @@ async function updateCfg(patch) {
   return cfg;
 }
 
+const HOTKEY_LABELS = {
+  RightShift: '右 Shift',
+  RightCtrl: '右 Ctrl',
+  RightAlt: '右 Alt',
+  RightMeta: '右 Win',
+};
+
+function hotkeyLabel(accel) {
+  const raw = String(accel || '').trim();
+  if (!raw) return '';
+  return HOTKEY_LABELS[raw] || raw;
+}
+
 function switchHtml(attrs, checked, cls = '') {
   return `<label class="switch ${cls}"><input type="checkbox" ${attrs} ${checked ? 'checked' : ''} /><span class="track"></span></label>`;
 }
@@ -1038,7 +1051,7 @@ function renderDashboard(opts = {}) {
     : `<div class="card empty-state" style="padding:34px 20px">
         <div class="empty-icon">${icon('waveform', 22)}</div>
         <h3>${connected ? '还没有听写记录' : '连接本地服务后这里会显示最近听写'}</h3>
-        <p>按住 ${esc(cfg.hotkey || '快捷键')} 说一句话试试。</p>
+        <p>按住 ${esc(hotkeyLabel(cfg.hotkey) || '快捷键')} 说一句话试试。</p>
       </div>`;
 
   setView(`<div class="page" data-page="dashboard">
@@ -1051,7 +1064,7 @@ function renderDashboard(opts = {}) {
             <p class="greeting-sub">${esc(subtitle)}</p>
           </div>
           <div class="greeting-actions">
-            <span class="capsule-btn quiet" title="当前听写快捷键">${icon('keyboard', 14)}${esc(cfg.hotkey || '—')}</span>
+            <span class="capsule-btn quiet" title="当前听写快捷键">${icon('keyboard', 14)}${esc(hotkeyLabel(cfg.hotkey) || '—')}</span>
             <button class="btn primary capsule-lg" type="button" data-action="start-dictation"><span class="btn-label">开始听写</span></button>
           </div>
         </div>
@@ -2008,7 +2021,7 @@ function renderMurmurs(opts = {}) {
             <button class="composer-send ${m.draft.trim() ? '' : 'hidden'}" id="murmurSend" type="button" data-action="murmur-submit" title="收下（回车）" aria-label="保存碎碎念">${icon('arrowUpCircle', 22)}</button>
             <button class="say-btn" type="button" data-action="start-murmur">${icon('mic', 14)}说一句</button>
           </div>
-          <p class="composer-hint">听写时点录音浮层上的 💬，这一次会存进碎碎念，不会粘贴。${esc(cfg.hotkey || '快捷键')} 听写照常可用。</p>
+          <p class="composer-hint">听写时点录音浮层上的 💬，这一次会存进碎碎念，不会粘贴。${esc(hotkeyLabel(cfg.hotkey) || '快捷键')} 听写照常可用。</p>
         </div>
 
         <div class="overview">
@@ -2884,20 +2897,20 @@ function renderSettings(opts = {}) {
   // 1. Shortcuts
   const hotkeyRow = srowHtml({
     title: '主快捷键',
-    sub: '全局生效，在其他应用里也能触发。点按后按下新的组合键（至少包含 Ctrl / Alt / Shift / Win 之一）；按 Esc 放弃。',
+    sub: '全局生效，在其他应用里也能触发。点按后按下新的组合键（至少包含 Ctrl / Alt / Shift / Win 之一），或单独按右侧 Shift / Ctrl / Alt / Win；按 Esc 放弃。',
     control: `${selectHtml('data-cfg="hotkeyMode" class="select narrow" ' + (usingHook ? '' : 'disabled'), [['hold', '按住说话'], ['toggle', '按一下切换']], cfg.hotkeyMode || 'hold')}
-      <button class="key-recorder" type="button" data-hotkey-field="hotkey">${esc(cfg.hotkey || '点击录制')}</button>`,
+      <button class="key-recorder" type="button" data-hotkey-field="hotkey">${esc(hotkeyLabel(cfg.hotkey) || '点击录制')}</button>`,
   });
   const murmurHotkeyRow = srowHtml({
     title: '辅助快捷键',
     sub: '直接记录一条碎碎念，不粘贴到当前窗口。',
-    control: `<button class="key-recorder" type="button" data-hotkey-field="murmurHotkey">${esc(cfg.murmurHotkey || '点击录制')}</button>`,
+    control: `<button class="key-recorder" type="button" data-hotkey-field="murmurHotkey">${esc(hotkeyLabel(cfg.murmurHotkey) || '点击录制')}</button>`,
   });
   const invalidRow = invalid.length
     ? `<div class="srow"><div class="srow-main"><div class="srow-sub" style="color:var(--danger)">以下快捷键未生效（可能被其他程序占用或格式不支持）：${esc(invalid.join('、'))}</div></div></div>`
     : '';
   const shortcutsSection = settingsSection('shortcuts', '快捷键', hotkeyRow + murmurHotkeyRow + invalidRow, {
-    info: '支持键盘组合键。按住模式：按下说话、松开完成；切换模式：按一下开始、再按一下结束。',
+    info: '支持键盘组合键，也支持单独使用右侧 Shift / Ctrl / Alt / Win 等修饰键作为热键。按住模式：按下说话、松开完成；切换模式：按一下开始、再按一下结束。',
     footer: usingHook ? '按住说话，松开完成；也可以改为按一下开始、再按一下结束。录音时按 Esc 可随时取消。' : '全局键盘钩子未启用，已退回「按一下开始 / 结束」。',
   });
 
@@ -3111,9 +3124,33 @@ function cancelHotkeyCapture() {
   const el = state.hotkeyCapture.el;
   if (el) {
     el.classList.remove('capturing');
-    el.textContent = state.cfg && state.cfg[state.hotkeyCapture.field] || '点击录制';
+    el.textContent = hotkeyLabel(state.cfg && state.cfg[state.hotkeyCapture.field]) || '点击录制';
   }
   state.hotkeyCapture = null;
+}
+
+const MODIFIER_CAPTURE_CODES = {
+  ShiftRight: 'RightShift',
+  ControlRight: 'RightCtrl',
+  AltRight: 'RightAlt',
+  MetaRight: 'RightMeta',
+  OSRight: 'RightMeta',
+};
+
+async function commitHotkeyCapture(field, accel) {
+  state.hotkeyCapture = null;
+  try {
+    const cfg = await updateCfg({ [field]: accel });
+    const status = await M.dictation.hotkeyStatus();
+    state.hotkey = { ...(state.hotkey || {}), ...(status || {}) };
+    if (state.view === 'settings') renderSettings();
+    const bad = (state.hotkey && state.hotkey.invalid) || [];
+    if (bad.length) toast('快捷键未生效，可能被其他程序占用，请换一个组合', 'error', 4000);
+    else toast(`快捷键已更新：${hotkeyLabel(cfg[field])}`, 'ok');
+  } catch (err) {
+    toast((err && err.message) || '保存快捷键失败', 'error');
+    if (state.view === 'settings') renderSettings();
+  }
 }
 
 async function handleHotkeyCaptureKey(event) {
@@ -3125,6 +3162,14 @@ async function handleHotkeyCaptureKey(event) {
     cancelHotkeyCapture();
     return true;
   }
+  const loneModifier = MODIFIER_CAPTURE_CODES[event.code];
+  if (loneModifier) {
+    // Right-side modifiers can be used alone. Wait for keyup: if no other key is pressed
+    // in between, capture it as a modifier-only hotkey (e.g. hold Right Shift to talk).
+    cap.pendingModifier = loneModifier;
+    return true;
+  }
+  cap.pendingModifier = null;
   if (['Control', 'Alt', 'Shift', 'Meta'].includes(event.key)) return true;
   const mods = [];
   if (event.ctrlKey) mods.push('Ctrl');
@@ -3135,20 +3180,19 @@ async function handleHotkeyCaptureKey(event) {
   if (!key) { toast('不支持这个按键，请换一个组合', 'error'); return true; }
   if (!mods.length) { toast('请至少同时按住 Ctrl / Alt / Shift / Win 之一', 'error'); return true; }
   const accel = [...mods, key].join('+');
-  const field = cap.field;
-  state.hotkeyCapture = null;
-  try {
-    const cfg = await updateCfg({ [field]: accel });
-    const status = await M.dictation.hotkeyStatus();
-    state.hotkey = { ...(state.hotkey || {}), ...(status || {}) };
-    if (state.view === 'settings') renderSettings();
-    const bad = (state.hotkey && state.hotkey.invalid) || [];
-    if (bad.length) toast('快捷键未生效，可能被其他程序占用，请换一个组合', 'error', 4000);
-    else toast(`快捷键已更新：${cfg[field]}`, 'ok');
-  } catch (err) {
-    toast((err && err.message) || '保存快捷键失败', 'error');
-    if (state.view === 'settings') renderSettings();
-  }
+  await commitHotkeyCapture(cap.field, accel);
+  return true;
+}
+
+function handleHotkeyCaptureKeyUp(event) {
+  const cap = state.hotkeyCapture;
+  if (!cap || !cap.pendingModifier) return false;
+  if (MODIFIER_CAPTURE_CODES[event.code] !== cap.pendingModifier) return false;
+  const accel = cap.pendingModifier;
+  cap.pendingModifier = null;
+  event.preventDefault();
+  event.stopPropagation();
+  commitHotkeyCapture(cap.field, accel);
   return true;
 }
 
@@ -3156,9 +3200,9 @@ function beginHotkeyCapture(el) {
   const field = el.dataset.hotkeyField;
   if (!field) return;
   if (state.hotkeyCapture) cancelHotkeyCapture();
-  state.hotkeyCapture = { field, el };
+  state.hotkeyCapture = { field, el, pendingModifier: null };
   el.classList.add('capturing');
-  el.textContent = '按下组合键…';
+  el.textContent = '按下快捷键…';
   el.focus && el.focus();
 }
 
@@ -3821,6 +3865,10 @@ function bindGlobalEvents() {
     const hotkeyBtn = e.target.closest('[data-hotkey-field]');
     if (hotkeyBtn) beginHotkeyCapture(hotkeyBtn);
   });
+
+  document.addEventListener('keyup', (e) => {
+    if (state.hotkeyCapture) handleHotkeyCaptureKeyUp(e);
+  }, true);
 
   document.addEventListener('keydown', (e) => {
     if (state.hotkeyCapture) { handleHotkeyCaptureKey(e); return; }

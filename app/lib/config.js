@@ -11,7 +11,8 @@ const DEFAULTS = {
   serverDir: '',
 
   // Hotkeys (Electron accelerator syntax; the global hook maps them to uiohook keycodes).
-  hotkey: 'Ctrl+Alt+Space',
+  // RightShift is a modifier-only hold-to-talk trigger.
+  hotkey: 'RightShift',
   murmurHotkey: 'Ctrl+Alt+M',
   hotkeyMode: 'hold', // 'hold' (release to finish) | 'toggle' (press again to finish)
 
