@@ -1,7 +1,7 @@
 'use strict';
 
 const {
-  app, BrowserWindow, Tray, Menu, ipcMain, clipboard, screen, nativeImage, shell, Notification, session, dialog,
+  app, BrowserWindow, Tray, Menu, ipcMain, clipboard, screen, nativeImage, shell, Notification, session, dialog, nativeTheme,
 } = require('electron');
 const path = require('path');
 const fs = require('fs');
@@ -97,15 +97,15 @@ function sleep(ms) {
 function createMainWindow() {
   const bounds = config.get('windowBounds') || {};
   mainWindow = new BrowserWindow({
-    width: bounds.width || 1140,
-    height: bounds.height || 760,
+    width: bounds.width || 1180,
+    height: bounds.height || 800,
     x: bounds.x,
     y: bounds.y,
-    minWidth: 940,
-    minHeight: 620,
+    minWidth: 1040,
+    minHeight: 640,
     show: false,
     title: APP_TITLE,
-    backgroundColor: '#0f1117',
+    backgroundColor: nativeTheme.shouldUseDarkColors ? '#1a1a1d' : '#f4f4f6',
     icon: path.join(__dirname, 'assets', 'icon.png'),
     autoHideMenuBar: true,
     webPreferences: {
@@ -148,8 +148,8 @@ function saveWindowBounds() {
 
 function createOverlayWindow() {
   overlayWindow = new BrowserWindow({
-    width: 640,
-    height: 200,
+    width: 336,
+    height: 132,
     show: false,
     frame: false,
     transparent: true,
@@ -209,7 +209,7 @@ function showOverlay() {
   const wa = display.workArea;
   const [width, height] = overlayWindow.getSize();
   const x = Math.round(wa.x + (wa.width - width) / 2);
-  const y = Math.round(wa.y + wa.height - height - 28);
+  const y = Math.round(wa.y + wa.height - height - 2);
   overlayWindow.setBounds({ x, y, width, height });
   overlayWindow.showInactive();
   try { overlayWindow.setAlwaysOnTop(true, 'screen-saver'); } catch { /* ignore */ }
@@ -387,6 +387,42 @@ function effectiveHotkeyMode() {
   return hotkeys && hotkeys.usingHook ? config.get('hotkeyMode') || 'hold' : 'toggle';
 }
 
+function enabledModes(cfg) {
+  return (Array.isArray(cfg.modes) ? cfg.modes : []).filter((m) => m && m.isEnabled !== false);
+}
+
+// Foreground-app match first (Apple Modes' app triggers), then the active mode, then the default mode.
+function resolveModeForTarget(cfg, target) {
+  const enabled = enabledModes(cfg);
+  if (!enabled.length) return null;
+  const appName = String((target && target.appName) || '').trim().toLowerCase();
+  if (appName) {
+    for (const m of enabled) {
+      const names = Array.isArray(m.appNames) ? m.appNames : [];
+      if (names.some((n) => {
+        const token = String(n || '').trim().toLowerCase();
+        return token && (token === appName || appName.includes(token));
+      })) return m;
+    }
+  }
+  return enabled.find((m) => m.id === cfg.activeModeId)
+    || enabled.find((m) => m.isDefault)
+    || enabled[0];
+}
+
+function overlayModeList(cfg) {
+  return enabledModes(cfg).map((m) => ({
+    id: m.id,
+    name: m.name,
+    icon: m.icon || '🎤',
+    language: m.language || 'auto',
+    polishEnabled: m.polishEnabled !== false,
+    polishMode: m.polishMode || 'auto',
+    punctuationStyle: m.punctuationStyle || 'casual',
+    outputMode: m.outputMode === 'murmur' ? 'murmur' : 'paste',
+  }));
+}
+
 function buildOverlayStart(mode, askId) {
   const cfg = config.all();
   let target = win32.getForegroundInfo();
@@ -397,20 +433,35 @@ function buildOverlayStart(mode, askId) {
   if (cfg.attachClipboard) {
     try { clipboardText = String(clipboard.readText() || '').slice(0, 4000); } catch { clipboardText = ''; }
   }
+  const resolvedMode = resolveModeForTarget(cfg, target) || {};
   return {
     mode,
     askId: askId || null,
     target: { hwnd: target.hwnd || 0, title: target.title || '', appName: target.appName || 'Windows', exePath: target.exePath || '' },
     clipboardText,
     config: {
-      language: cfg.language || 'auto',
-      polishEnabled: cfg.polishEnabled !== false,
-      polishMode: cfg.polishMode || 'auto',
-      punctuationStyle: cfg.punctuationStyle || 'casual',
+      modeId: resolvedMode.id || '',
+      modeName: resolvedMode.name || '默认模式',
+      modes: overlayModeList(cfg),
+      language: resolvedMode.language || cfg.language || 'auto',
+      polishEnabled: resolvedMode.polishEnabled !== undefined ? resolvedMode.polishEnabled !== false : cfg.polishEnabled !== false,
+      polishMode: resolvedMode.polishMode || cfg.polishMode || 'auto',
+      punctuationStyle: resolvedMode.punctuationStyle || cfg.punctuationStyle || 'casual',
+      outputMode: resolvedMode.outputMode === 'murmur' ? 'murmur' : 'paste',
       attachClipboard: !!cfg.attachClipboard,
       murmurTag: cfg.murmurTag || '想法',
       hotkeyMode: effectiveHotkeyMode(),
       restoreClipboard: cfg.restoreClipboard !== false,
+      // Audio input + recording feedback.
+      audioInputMode: cfg.audioInputMode === 'priority' ? 'priority' : 'single',
+      audioInputDeviceId: cfg.audioInputDeviceId || '',
+      audioPriority: cfg.audioPriority || [],
+      echoCancellation: cfg.echoCancellation !== false,
+      noiseSuppression: cfg.noiseSuppression !== false,
+      autoGainControl: cfg.autoGainControl !== false,
+      startSound: cfg.startSound || 'none',
+      stopSound: cfg.stopSound || 'none',
+      soundVolume: cfg.soundVolume == null ? 60 : cfg.soundVolume,
     },
   };
 }
@@ -718,6 +769,7 @@ function registerIpc() {
 
   ipcMain.handle('app:info', () => ({
     version: app.getVersion(),
+    userName: (() => { try { return os.userInfo().username || ''; } catch { return ''; } })(),
     electron: process.versions.electron,
     node: process.versions.node,
     platform: process.platform,
@@ -728,6 +780,45 @@ function registerIpc() {
     serverLog: serverMgr.logFile,
     exePath: app.getPath('exe'),
   }));
+
+  // Audio-file transcription: pick files from the renderer, upload them through the main process
+  // (renderer never talks to the server directly). Decoding of any supported format happens server-side.
+  const AUDIO_FILE_FILTERS = [
+    { name: '音频与视频文件', extensions: ['wav', 'mp3', 'm4a', 'aiff', 'mp4', 'mov', 'aac', 'flac', 'caf', 'amr', 'ogg', 'opus', '3gp'] },
+    { name: '所有文件', extensions: ['*'] },
+  ];
+  ipcMain.handle('transcribe:pick-files', async (event) => {
+    if (!isMainSender(event)) return [];
+    try {
+      const res = await dialog.showOpenDialog(mainWindow, {
+        title: '选择要转写的音频或视频文件',
+        properties: ['openFile', 'multiSelections'],
+        filters: AUDIO_FILE_FILTERS,
+      });
+      if (res.canceled || !res.filePaths) return [];
+      return res.filePaths.map((filePath) => ({ path: filePath, name: path.basename(filePath) }));
+    } catch (err) {
+      log('transcribe pick failed', err.message);
+      return [];
+    }
+  });
+  ipcMain.handle('transcribe:run', async (event, payload) => {
+    if (!isMainSender(event)) return { ok: false, status: 0, error: 'forbidden' };
+    const filePath = payload && payload.path;
+    if (!filePath) return { ok: false, status: 0, error: '缺少文件路径' };
+    try {
+      const stat = await fs.promises.stat(filePath);
+      if (!stat.isFile()) return { ok: false, status: 0, error: '文件不存在' };
+      const bytes = await fs.promises.readFile(filePath);
+      return await api.transcribe({
+        wav: bytes,
+        fields: (payload && payload.fields) || {},
+        filename: path.basename(filePath),
+      });
+    } catch (err) {
+      return { ok: false, status: 0, data: null, error: err.message || String(err) };
+    }
+  });
 
   ipcMain.handle('app:open-external', async (_event, url) => {
     try {
@@ -822,16 +913,18 @@ function registerIpc() {
     finishDictation(result || {}).catch((err) => log('finishDictation failed', err.message));
   });
 
-  ipcMain.on('overlay:resize', (event, height) => {
+  ipcMain.on('overlay:resize', (event, size) => {
     if (!isOverlaySender(event) || !overlayWindow || overlayWindow.isDestroyed()) return;
-    const h = Math.max(120, Math.min(460, Math.round(Number(height) || 200)));
+    const spec = (size && typeof size === 'object') ? size : { height: size };
     const b = overlayWindow.getBounds();
+    const w = Math.max(240, Math.min(640, Math.round(Number(spec.width) || b.width)));
+    const h = Math.max(40, Math.min(460, Math.round(Number(spec.height) || b.height)));
     const center = { x: b.x + Math.floor(b.width / 2), y: b.y + Math.floor(b.height / 2) };
     const wa = screen.getDisplayNearestPoint(center).workArea;
     overlayWindow.setBounds({
-      x: Math.round(wa.x + (wa.width - b.width) / 2),
-      y: Math.round(wa.y + wa.height - h - 28),
-      width: b.width,
+      x: Math.round(wa.x + (wa.width - w) / 2),
+      y: Math.round(wa.y + wa.height - h - 2),
+      width: w,
       height: h,
     });
   });

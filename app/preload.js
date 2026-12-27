@@ -1,6 +1,6 @@
 'use strict';
 
-const { contextBridge, ipcRenderer } = require('electron');
+const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
 function subscribe(channel, cb) {
   const handler = (_event, payload) => cb(payload);
@@ -48,6 +48,14 @@ contextBridge.exposeInMainWorld('murmur', {
     openData: () => ipcRenderer.invoke('app:open-data'),
     copyText: (text) => ipcRenderer.invoke('app:copy-text', String(text || '')),
     navigate: (cb) => subscribe('navigate', cb),
+  },
+
+  transcribe: {
+    pickFiles: () => ipcRenderer.invoke('transcribe:pick-files'),
+    run: (payload) => ipcRenderer.invoke('transcribe:run', payload || {}),
+    pathForFile: (file) => {
+      try { return webUtils.getPathForFile(file) || ''; } catch { return (file && file.path) || ''; }
+    },
   },
 
   onRefresh: (cb) => subscribe('data:refresh', cb),

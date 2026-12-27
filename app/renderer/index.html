@@ -9,70 +9,105 @@
 <body>
   <div class="app-shell">
     <aside class="sidebar">
-      <div class="brand">
-        <img class="brand-icon" src="../assets/icon.png" alt="" />
-        <div class="brand-text">
-          <strong>Murmur</strong>
-          <span>Windows 听写</span>
-        </div>
-      </div>
+      <label class="sidebar-search" for="sidebarSearch">
+        <span class="search-icon">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        </span>
+        <input id="sidebarSearch" type="text" placeholder="搜索" autocomplete="off" spellcheck="false" />
+        <span id="searchKeyHint" class="search-key">Ctrl F</span>
+        <button id="searchClear" class="search-clear hidden" type="button" aria-label="清除搜索">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9" opacity=".45"/><path d="m9 9 6 6m0-6-6 6"/></svg>
+        </button>
+      </label>
 
-      <nav id="nav" class="nav">
-        <button type="button" data-view="home" class="active">
-          <svg viewBox="0 0 24 24"><path d="M12 3v10"/><path d="M8 7v6M16 7v6M4 10v3M20 10v3"/><path d="M12 17v4M8 21h8"/></svg>
-          <span>听写</span>
+      <nav id="nav" class="nav" aria-label="主导航">
+        <button type="button" class="nav-item active" data-view="dashboard">
+          <span class="nav-icon">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4.3 15.5a8 8 0 1 1 15.4 0"/><path d="M12 15l3.1-4.1"/><circle cx="12" cy="15" r="1.5" fill="currentColor" stroke="none"/></svg>
+          </span>
+          <span class="nav-label">概览</span>
         </button>
-        <button type="button" data-view="history">
-          <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
-          <span>历史</span>
+        <button type="button" class="nav-item" data-view="modes">
+          <span class="nav-icon">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="3.5" width="7" height="7" rx="2"/><rect x="13.5" y="3.5" width="7" height="7" rx="2"/><rect x="3.5" y="13.5" width="7" height="7" rx="2"/><path d="M17 13.5v7M13.5 17h7"/></svg>
+          </span>
+          <span class="nav-label">模式</span>
         </button>
-        <button type="button" data-view="murmurs">
-          <svg viewBox="0 0 24 24"><path d="M21 12a8 8 0 0 1-8 8H7l-4 3v-7a8 8 0 1 1 18-4z"/><path d="M8 11h8M8 15h5"/></svg>
-          <span>碎碎念</span>
+        <button type="button" class="nav-item" data-view="transcribe">
+          <span class="nav-icon">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 10v4M8 7v10M12 4v16M16 7v10M20 10v4"/></svg>
+          </span>
+          <span class="nav-label">转写音频</span>
+        </button>
+        <button type="button" class="nav-item" data-view="history">
+          <span class="nav-icon">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.4V12l3 1.8"/></svg>
+          </span>
+          <span class="nav-label">历史记录</span>
+        </button>
+        <button type="button" class="nav-item" data-view="murmurs">
+          <span class="nav-icon">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20.5 11.4a8 8 0 0 1-8 8H7.2L3 21.8v-6.9a8 8 0 1 1 17.5-3.5Z"/><path d="M8 10.8h8M8 14.6h5"/></svg>
+          </span>
+          <span class="nav-label">碎碎念</span>
           <span id="murmurBadge" class="nav-badge hidden"></span>
         </button>
-        <button type="button" data-view="lexicon">
-          <svg viewBox="0 0 24 24"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v16H6.5A2.5 2.5 0 0 0 4 21.5z"/><path d="M4 5.5v16M8 7h8M8 11h6"/></svg>
-          <span>词典</span>
+        <button type="button" class="nav-item" data-view="dictionary">
+          <span class="nav-icon">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15.5H6.5A2.5 2.5 0 0 0 4 21z"/><path d="M4 5.5V21M8 7.5h8M8 11h6"/></svg>
+          </span>
+          <span class="nav-label">词典</span>
         </button>
-        <button type="button" data-view="settings">
-          <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
-          <span>设置</span>
+        <button type="button" class="nav-item" data-view="models">
+          <span class="nav-icon">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="6.5" y="6.5" width="11" height="11" rx="2.2"/><path d="M9.5 3v3.5M14.5 3v3.5M9.5 17.5V21M14.5 17.5V21M3 9.5h3.5M3 14.5h3.5M17.5 9.5H21M17.5 14.5H21"/></svg>
+          </span>
+          <span class="nav-label">AI 模型</span>
+        </button>
+        <button type="button" class="nav-item" data-view="audio">
+          <span class="nav-icon">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3M8 21h8"/></svg>
+          </span>
+          <span class="nav-label">音频</span>
+        </button>
+      </nav>
+
+      <div class="nav-spacer"></div>
+
+      <nav class="nav nav-secondary" aria-label="设置">
+        <button type="button" class="nav-item" data-view="settings">
+          <span class="nav-icon">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
+          </span>
+          <span class="nav-label">设置</span>
         </button>
       </nav>
 
       <div class="sidebar-foot">
-        <button id="serverPill" type="button" class="server-pill" title="查看本地服务设置">
+        <button id="serverPill" type="button" class="server-pill" title="本地服务状态">
           <span class="status-dot"></span>
           <span class="server-pill-text">
-            <strong id="serverPillTitle">连接中…</strong>
+            <strong id="serverPillTitle">检查本地服务…</strong>
             <small id="serverPillSub">127.0.0.1:8765</small>
           </span>
         </button>
         <div class="foot-row">
-          <span id="versionLabel" class="muted small">v0.1.0</span>
-          <span class="muted small">基于 murmur · GPLv3</span>
+          <span id="versionLabel">v0.1.0</span>
+          <span>基于 murmur · GPLv3</span>
         </div>
       </div>
     </aside>
 
     <main class="main">
-      <header class="topbar">
-        <div class="topbar-copy">
-          <h1 id="viewTitle">听写</h1>
-          <p id="viewSubtitle">按住快捷键说话，文字自动出现在光标处</p>
-        </div>
-        <div class="topbar-actions">
-          <span id="hotkeyChip" class="chip"></span>
-          <button id="quickRecord" type="button" class="btn primary">开始听写</button>
-        </div>
-      </header>
-      <section id="view" class="view"></section>
+      <div id="view" class="view-root"></div>
     </main>
   </div>
 
   <div id="toasts" class="toasts" aria-live="polite"></div>
+  <div id="sheetRoot"></div>
+  <div id="panelRoot"></div>
   <div id="modalRoot"></div>
+  <div id="popoverRoot"></div>
 
   <script src="app.js"></script>
 </body>

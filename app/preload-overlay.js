@@ -17,7 +17,8 @@ contextBridge.exposeInMainWorld('murmurOverlay', {
 
   status: (payload) => ipcRenderer.send('overlay:status', payload),
   done: (payload) => ipcRenderer.send('overlay:done', payload),
-  resize: (height) => ipcRenderer.send('overlay:resize', height),
+  resize: (size) => ipcRenderer.send('overlay:resize', size),
+  setConfig: (patch) => ipcRenderer.invoke('config:set', patch),
 
   liveOpen: (opts) => ipcRenderer.invoke('live:open', opts || {}),
   liveSend: (bytes) => ipcRenderer.send('live:send', bytes),
