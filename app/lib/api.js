@@ -66,13 +66,14 @@ class ApiClient {
     return this.request('GET', '/health', { timeoutMs });
   }
 
-  // Multipart upload of a 16 kHz mono PCM WAV produced in the overlay.
-  // payload: { wav: ArrayBuffer|Uint8Array, fields: {name: value}, liveSession?: string }
-  async transcribe({ wav, fields, liveSession }) {
+  // Multipart upload of a 16 kHz mono PCM WAV produced in the overlay, or any audio file
+  // (the server decodes arbitrary formats with PyAV based on the uploaded filename suffix).
+  // payload: { wav: ArrayBuffer|Uint8Array, fields: {name: value}, liveSession?: string, filename?: string }
+  async transcribe({ wav, fields, liveSession, filename }) {
     try {
       const bytes = wav instanceof Uint8Array ? wav : new Uint8Array(wav);
       const fd = new FormData();
-      fd.append('file', new Blob([bytes], { type: 'audio/wav' }), 'audio.wav');
+      fd.append('file', new Blob([bytes]), filename || 'audio.wav');
       for (const [k, v] of Object.entries(fields || {})) {
         if (v === undefined || v === null || v === '' || v === false) continue;
         fd.append(k, v === true ? 'true' : String(v));

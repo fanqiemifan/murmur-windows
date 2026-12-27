@@ -25,6 +25,21 @@ if (-not $NoServer) {
         }
         Write-Host 'Starting local server on http://127.0.0.1:8765 ...' -ForegroundColor Cyan
         Start-Process -FilePath $py -ArgumentList 'run_server.py' -WorkingDirectory $Server -WindowStyle Minimized
+        # Wait for the server to bind before launching Electron. Otherwise Electron's health check
+        # fails during startup and it spawns a second server that races for port 8765.
+        $ready = $false
+        for ($i = 0; $i -lt 60; $i++) {
+            try {
+                $null = Invoke-RestMethod -Uri 'http://127.0.0.1:8765/health' -TimeoutSec 2
+                $ready = $true
+                break
+            } catch {
+                Start-Sleep -Milliseconds 500
+            }
+        }
+        if (-not $ready) {
+            Write-Host 'Local server did not become healthy within 30s; launching Electron anyway.' -ForegroundColor Yellow
+        }
     }
 }
 

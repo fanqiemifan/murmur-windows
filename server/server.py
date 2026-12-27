@@ -1315,6 +1315,17 @@ class ASRManager:
         self._last_used = time.time()
         return self._engine
 
+    def reset_local_engine(self) -> None:
+        with self._lock:
+            if self._engine is not None:
+                try:
+                    self._engine.unload()
+                except Exception:
+                    pass
+                self._engine = None
+            self._load_ms = 0.0
+        gc.collect()
+
     def prewarm_async(self) -> None:
         def _worker() -> None:
             try:
@@ -1414,6 +1425,73 @@ class ASRManager:
         }
 
 asr_mgr = ASRManager()
+
+# Local faster-whisper models the Windows client can switch between (CTranslate2 model names;
+# faster-whisper downloads them to WHISPER_MODEL_DIR on first use).
+LOCAL_MODEL_CHOICES: tuple[tuple[str, str], ...] = (
+    ("tiny", "tiny · 极速"),
+    ("base", "base · 轻量"),
+    ("small", "small · 推荐"),
+    ("medium", "medium · 均衡"),
+    ("large-v3-turbo", "large-v3-turbo · 快速高精度"),
+    ("large-v3", "large-v3 · 高精度"),
+)
+LOCAL_MODEL_NAMES = tuple(name for name, _ in LOCAL_MODEL_CHOICES)
+
+
+def _local_model_info() -> dict[str, Any]:
+    current = asr_local.MODEL_NAME
+    try:
+        cached = bool(asr_local.model_is_cached())
+    except Exception:
+        cached = False
+    return {
+        "model": current,
+        "model_repo": MODEL_REPO,
+        "cached": cached,
+        "choices": [
+            {"name": name, "label": label, "current": name == current}
+            for name, label in LOCAL_MODEL_CHOICES
+        ],
+    }
+
+
+def _apply_local_model(name: str | None, *, persist: bool = False, prewarm: bool = True) -> dict[str, Any]:
+    """Switch the local faster-whisper model at runtime and drop the loaded engine.
+
+    Persisted as `whisper_model` in settings.json so the next server start uses the same model.
+    """
+    global MODEL_REPO
+    value = str(name or "").strip()
+    if value not in LOCAL_MODEL_NAMES:
+        raise ValueError(f"model must be one of {LOCAL_MODEL_NAMES}")
+    if persist:
+        with _SETTINGS_LOCK:
+            data = _read_settings_file()
+            data["whisper_model"] = value
+            SETTINGS_PATH.parent.mkdir(parents=True, exist_ok=True)
+            tmp_path = SETTINGS_PATH.with_suffix(".json.tmp")
+            tmp_path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+            os.replace(tmp_path, SETTINGS_PATH)
+    os.environ["WHISPER_MODEL"] = value
+    asr_local.MODEL_NAME = value
+    MODEL_REPO = asr_local.model_label()
+    asr_mgr.reset_local_engine()
+    if prewarm and get_asr_settings()["backend"] == "local":
+        asr_mgr.prewarm_async()
+    return _local_model_info()
+
+
+def _apply_saved_local_model() -> None:
+    try:
+        saved = str(_read_settings_file().get("whisper_model") or "").strip()
+    except Exception:
+        saved = ""
+    if saved and saved != asr_local.MODEL_NAME:
+        try:
+            _apply_local_model(saved, persist=False, prewarm=False)
+        except Exception as exc:
+            print(f"[asr-local] saved model {saved!r} ignored: {exc}", flush=True)
 
 
 def _make_keepalive_session() -> requests.Session:
@@ -3884,6 +3962,25 @@ def get_asr_settings_api() -> dict[str, Any]:
     return get_asr_settings()
 
 
+@app.get("/v1/settings/model")
+def get_model_settings_api() -> dict[str, Any]:
+    return {"ok": True, **_local_model_info(), "status": asr_mgr.status()}
+
+
+@app.post("/v1/settings/model")
+async def update_model_settings_api(request: Request) -> JSONResponse:
+    """Switch the local faster-whisper model: {"model": "small" | "medium" | ...}."""
+    if request.headers.get("origin"):
+        raise HTTPException(status_code=403, detail="Web pages may not change the speech model")
+    body = await _json_body(request)
+    name = body.get("model")
+    try:
+        info = await asyncio.to_thread(_apply_local_model, name, persist=True, prewarm=True)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    return JSONResponse({"ok": True, **info, "status": asr_mgr.status()})
+
+
 @app.post("/v1/settings/asr")
 async def update_asr_settings_api(request: Request) -> JSONResponse:
     """{"backend": "local" | "cloud", "cloud_provider": "openrouter" | "cohere"}, both optional."""
@@ -5352,5 +5449,6 @@ app.include_router(
 )
 app.include_router(agent_ask.build_router(ask_store))
 peer_puller.start()
+_apply_saved_local_model()
 if ASR_PREWARM_ON_START and get_asr_settings()["backend"] == "local":
     asr_mgr.prewarm_async()

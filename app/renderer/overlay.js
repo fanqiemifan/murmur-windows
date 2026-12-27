@@ -2,38 +2,35 @@
 
 // Recording overlay: captures the microphone, streams 16 kHz PCM to /v1/live for text while speaking,
 // then uploads the exact same PCM as a WAV to /v1/audio/transcriptions and reports the final text to main.
+// UI follows the macOS MiniRecorderView capsule: record button, matrix/ASCII wave, murmur toggle,
+// mode button and an expanding live-transcript section.
 
 const api = window.murmurOverlay;
 const $ = (id) => document.getElementById(id);
 const el = {
-  card: $('card'),
-  status: $('statusText'),
-  hint: $('hint'),
-  timer: $('timer'),
+  stage: $('stage'),
+  pill: $('pill'),
+  transcript: $('transcript'),
   preview: $('preview'),
-  liveChip: $('liveChip'),
+  recordBtn: $('recordBtn'),
+  statusText: $('statusText'),
+  duration: $('duration'),
   wave: $('wave'),
-  spinner: $('spinner'),
-  cancel: $('cancelBtn'),
-  murmur: $('murmurBtn'),
-  finish: $('finishBtn'),
+  murmurBtn: $('murmurBtn'),
+  modeBtn: $('modeBtn'),
+  modePop: $('modePop'),
+  srHint: $('srHint'),
 };
 
 const TARGET_RATE = 16000;
-const WAVE_BARS = 26;
-const bars = [];
-for (let i = 0; i < WAVE_BARS; i += 1) {
-  const bar = document.createElement('span');
-  el.wave.appendChild(bar);
-  bars.push(bar);
-}
-const waveLevels = new Float32Array(WAVE_BARS).fill(0.1);
+const CHECK_SVG = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7"/></svg>';
 
 const S = {
   session: 0,
   phase: 'idle', // idle | starting | recording | processing | done
   mode: 'dictation', // dictation | murmur | ask
   askId: null,
+  armed: false,
   target: {},
   cfg: {},
   opts: null,
@@ -52,57 +49,108 @@ const S = {
   liveText: '',
   liveClosed: false,
   timerId: null,
-  waveTimerId: null,
   startedAt: 0,
   rms: 0,
+  waveLevel: 0,
+  waveRaf: null,
   pendingStop: null,
   finishing: false,
+  lastSizeKey: '',
 };
 
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+function escHtml(v) {
+  return String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
 // --- layout ---------------------------------------------------------------------------------
 
-let resizeRaf = null;
-function resizeToContent() {
-  if (resizeRaf) return;
-  resizeRaf = requestAnimationFrame(() => {
-    resizeRaf = null;
-    const h = Math.ceil(el.card.getBoundingClientRect().height) + 16;
-    try { api.resize(h); } catch { /* ignore */ }
-  });
-}
-try {
-  new ResizeObserver(resizeToContent).observe(el.card);
-} catch { /* ignore */ }
-
-// --- small UI helpers -----------------------------------------------------------------------
-
-function setStatus(text, hint) {
-  el.status.textContent = text;
-  if (hint !== undefined) el.hint.textContent = hint;
+function targetSize() {
+  const expanded = el.stage.dataset.expanded === 'true';
+  const popOpen = !el.modePop.classList.contains('hidden');
+  const width = (expanded ? 312 : 256) + 32;
+  let height = (expanded ? 101 : 44) + 8 + 20;
+  if (popOpen) height += el.modePop.offsetHeight + 6;
+  return { width, height };
 }
 
-function setPreview(text, { placeholder = false, live = false } = {}) {
-  let shown = text || '';
-  if (shown.length > 260) shown = `…${shown.slice(-260)}`;
-  el.preview.textContent = shown || (placeholder ? '开始说话，文字会实时出现在这里…' : '');
-  el.preview.classList.toggle('placeholder', !!placeholder && !shown);
-  el.liveChip.classList.toggle('show', !!live && !!shown);
+function syncSize() {
+  const size = targetSize();
+  const key = `${size.width}x${size.height}`;
+  if (key === S.lastSizeKey) return;
+  S.lastSizeKey = key;
+  try { api.resize(size); } catch { /* ignore */ }
+}
+
+// --- capsule UI helpers ---------------------------------------------------------------------
+
+const STATUS_LABELS = {
+  idle: '开始录音',
+  starting: '取消录音',
+  recording: '停止录音',
+  processing: '取消转写',
+  done: '录音已结束',
+};
+
+function updateRecordButton() {
+  const phase = S.phase;
+  const label = STATUS_LABELS[phase] || '开始录音';
+  el.recordBtn.setAttribute('aria-label', label);
+  el.recordBtn.title = label;
+}
+
+function updateMurmurButton() {
+  const phase = S.phase;
+  const armed = S.armed;
+  el.murmurBtn.classList.toggle('armed', armed);
+  el.murmurBtn.disabled = !(phase === 'starting' || phase === 'recording');
+  el.murmurBtn.setAttribute('aria-label', armed ? '已标记为碎碎念' : '存为碎碎念');
+  el.murmurBtn.title = armed
+    ? '这一条会存进碎碎念，不粘贴（再点一下恢复平常粘贴）'
+    : '点按：这一条存进碎碎念，不粘贴';
+}
+
+function setStatusText(text) {
+  el.statusText.textContent = text || '';
+  el.statusText.classList.toggle('show', !!text);
+  if (text) el.srHint.textContent = text;
+}
+
+function setPreview(text) {
+  el.preview.textContent = text || '';
+}
+
+function setExpanded(expanded) {
+  const next = expanded ? 'true' : 'false';
+  if (el.stage.dataset.expanded === next) return;
+  el.stage.dataset.expanded = next;
+  syncSize();
 }
 
 function setCardState(state) {
-  el.card.dataset.state = state;
+  el.stage.dataset.state = state;
   const recording = state === 'recording' || state === 'starting';
-  el.spinner.classList.toggle('hidden', state !== 'processing');
-  el.wave.style.visibility = recording ? 'visible' : 'hidden';
-  el.timer.style.visibility = recording || state === 'processing' ? 'visible' : 'hidden';
+  if (recording) {
+    requestAnimationFrame(resizeWaveCanvas);
+    startWaveLoop();
+  } else {
+    stopWaveLoop();
+  }
+  if (!(state === 'processing' || state === 'done' || state === 'error')) setStatusText('');
+  updateRecordButton();
+  updateMurmurButton();
+  syncSize();
 }
 
-function setButtonsEnabled(enabled) {
-  for (const btn of [el.cancel, el.murmur, el.finish]) btn.disabled = !enabled;
+function configureUi() {
+  el.stage.dataset.mode = S.mode;
+  el.modeBtn.style.display = S.mode === 'ask' ? 'none' : '';
+  updateMurmurButton();
+  updateRecordButton();
+  updateModeButton();
 }
 
 function hintForMode() {
@@ -112,22 +160,149 @@ function hintForMode() {
   return hold ? '松开完成 · Esc 取消' : '再按一次完成 · Esc 取消';
 }
 
-function configureUi() {
-  el.card.dataset.mode = S.mode;
-  el.murmur.classList.remove('hidden');
-  el.finish.classList.remove('hidden');
-  if (S.mode === 'murmur') {
-    el.finish.textContent = '保存碎碎念';
-    el.finish.classList.add('primary');
-    el.murmur.classList.add('hidden');
-  } else if (S.mode === 'ask') {
-    el.finish.textContent = '提交回答';
-    el.finish.classList.add('primary');
-    el.murmur.classList.add('hidden');
-  } else {
-    el.finish.textContent = '完成';
-    el.finish.classList.add('primary');
-    el.murmur.classList.remove('hidden');
+function updateModeButton() {
+  const label = S.cfg.modeName || '默认模式';
+  el.modeBtn.title = `模式：${label}`;
+  el.modeBtn.setAttribute('aria-label', `模式：${label}`);
+}
+
+function renderModePop() {
+  const modes = Array.isArray(S.cfg.modes) ? S.cfg.modes : [];
+  const current = S.cfg.modeId || '';
+  el.modePop.innerHTML = `<div class="pop-title">选择模式</div>${modes.length ? modes.map((m) =>
+    `<button type="button" role="menuitemradio" aria-checked="${m.id === current}" data-mode-id="${escHtml(m.id)}" class="${m.id === current ? 'selected' : ''}">
+      <span class="mode-emoji">${escHtml(m.icon || '🎤')}</span><span>${escHtml(m.name || '模式')}</span><span class="check">${CHECK_SVG}</span>
+    </button>`).join('') : '<div class="pop-empty">无可用模式</div>'}`;
+}
+
+function openModePop() {
+  renderModePop();
+  el.modePop.classList.remove('hidden');
+  el.modeBtn.classList.add('active');
+  syncSize();
+}
+
+function closeModePop() {
+  if (el.modePop.classList.contains('hidden')) return;
+  el.modePop.classList.add('hidden');
+  el.modeBtn.classList.remove('active');
+  syncSize();
+}
+
+async function selectMode(id) {
+  const modes = Array.isArray(S.cfg.modes) ? S.cfg.modes : [];
+  const m = modes.find((x) => String(x.id) === String(id));
+  if (!m) return;
+  S.cfg.modeId = m.id;
+  S.cfg.modeName = m.name;
+  S.cfg.language = m.language || 'auto';
+  S.cfg.polishEnabled = m.polishEnabled !== false;
+  S.cfg.polishMode = m.polishMode || 'auto';
+  S.cfg.punctuationStyle = m.punctuationStyle || 'casual';
+  S.cfg.outputMode = m.outputMode === 'murmur' ? 'murmur' : 'paste';
+  if (S.mode === 'dictation') {
+    S.armed = S.cfg.outputMode === 'murmur';
+    el.stage.dataset.armed = S.armed ? 'true' : 'false';
+  }
+  updateModeButton();
+  updateMurmurButton();
+  closeModePop();
+  try { if (api.setConfig) await api.setConfig({ activeModeId: m.id }); } catch { /* ignore */ }
+}
+
+// --- matrix / ASCII wave --------------------------------------------------------------------
+
+const RAMP = ' .,:;+=*#%@';
+
+function resizeWaveCanvas() {
+  const rect = el.wave.getBoundingClientRect();
+  if (rect.width < 2) return;
+  const dpr = window.devicePixelRatio || 1;
+  el.wave.width = Math.max(2, Math.floor(rect.width * dpr));
+  el.wave.height = Math.max(2, Math.floor(rect.height * dpr));
+}
+
+function drawWave(ts) {
+  const rect = el.wave.getBoundingClientRect();
+  if (rect.width < 2) return;
+  const dpr = window.devicePixelRatio || 1;
+  if (el.wave.width !== Math.floor(rect.width * dpr) || el.wave.height !== Math.floor(rect.height * dpr)) {
+    resizeWaveCanvas();
+  }
+  const ctx = el.wave.getContext('2d');
+  if (!ctx) return;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const W = rect.width;
+  const H = rect.height;
+  ctx.clearRect(0, 0, W, H);
+  ctx.fillStyle = '#ffffff';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+
+  const t = ts * 0.001;
+  const cols = Math.max(16, Math.floor(W / 5.8));
+  const rows = 4;
+  const mid = H / 2;
+  const energy = Math.min(1, Math.max(0, S.waveLevel));
+
+  if (energy < 0.035) {
+    // Quiet ambient: sparse drifting dots, like the resting matrix wave.
+    const dots = Math.max(10, Math.floor(W / 9));
+    ctx.font = '9px "SF Mono", "Cascadia Code", Consolas, monospace';
+    for (let i = 0; i < dots; i += 1) {
+      const nx = (i + 0.5) / dots;
+      const edge = Math.max(0, Math.min(1, nx / 0.08, (1 - nx) / 0.08));
+      const pulse = 0.5 + 0.5 * Math.sin(t * 1.8 + i * 0.7);
+      ctx.globalAlpha = (0.10 + 0.14 * pulse) * edge;
+      ctx.fillText('·', nx * W, mid + Math.sin(t * 1.2 + i * 0.45) * 0.8);
+    }
+    ctx.globalAlpha = 1;
+    return;
+  }
+
+  for (let c = 0; c < cols; c += 1) {
+    const nx = cols <= 1 ? 0.5 : c / (cols - 1);
+    const edge = Math.max(0, Math.min(1, nx / 0.07, (1 - nx) / 0.07));
+    if (edge <= 0) continue;
+    const env = Math.exp(-Math.pow((nx - 0.5) / 0.42, 2));
+    const ripple = 0.58 + 0.42 * Math.sin(t * 5.2 + nx * 11);
+    const amp = energy * env * ripple * edge;
+    if (amp < 0.045) continue;
+    for (let r = 0; r < rows; r += 1) {
+      const dy = (r - (rows - 1) / 2) * 7.1;
+      const dist = Math.abs(r - (rows - 1) / 2) / 2;
+      const shape = (1 - dist) * 0.68 + 0.32;
+      const v = amp * shape * (1 + 0.32 * Math.sin(t * 7.5 + c * 0.9 + r * 1.7));
+      if (v < 0.055) continue;
+      const idx = Math.max(1, Math.min(RAMP.length - 1, Math.round(v * (RAMP.length - 1) * 1.8)));
+      ctx.globalAlpha = Math.min(1, 0.36 + v * 1.15) * edge;
+      ctx.font = `${v > 0.5 ? 12 : 11}px "SF Mono", "Cascadia Code", Consolas, monospace`;
+      ctx.fillText(RAMP[idx], (c + 0.5) * (W / cols), mid + dy);
+    }
+  }
+  ctx.globalAlpha = 1;
+}
+
+function startWaveLoop() {
+  if (S.waveRaf) return;
+  const tick = (ts) => {
+    if (S.phase !== 'recording' && S.phase !== 'starting') {
+      S.waveRaf = null;
+      return;
+    }
+    const target = S.phase === 'starting' ? 0 : S.rms;
+    S.waveLevel = S.waveLevel * 0.86 + target * 0.14;
+    S.rms *= 0.9;
+    drawWave(ts);
+    S.waveRaf = requestAnimationFrame(tick);
+  };
+  S.waveRaf = requestAnimationFrame(tick);
+}
+
+function stopWaveLoop() {
+  if (S.waveRaf) {
+    cancelAnimationFrame(S.waveRaf);
+    S.waveRaf = null;
   }
 }
 
@@ -135,7 +310,6 @@ function configureUi() {
 
 function cleanupAudio() {
   if (S.timerId) { clearInterval(S.timerId); S.timerId = null; }
-  if (S.waveTimerId) { clearInterval(S.waveTimerId); S.waveTimerId = null; }
   if (S.worklet) {
     try { S.worklet.port.onmessage = null; } catch { /* ignore */ }
     try { S.worklet.disconnect(); } catch { /* ignore */ }
@@ -233,30 +407,76 @@ function handleFloatBlock(block) {
   }
 }
 
-function updateWave() {
-  waveLevels.copyWithin(0, 1);
-  waveLevels[WAVE_BARS - 1] = S.rms;
-  // gentle decay so bars don't freeze when silent
-  S.rms *= 0.72;
-  for (let i = 0; i < WAVE_BARS; i += 1) {
-    const wobble = 0.72 + 0.28 * Math.sin(Date.now() / 180 + i * 0.9);
-    const previous = parseFloat(bars[i].dataset.level || '0.08');
-    const smooth = previous * 0.45 + waveLevels[i] * wobble * 0.55;
-    bars[i].dataset.level = smooth.toFixed(3);
-    bars[i].style.transform = `scaleY(${Math.max(0.08, Math.min(1, smooth)).toFixed(3)})`;
-  }
-}
-
 function updateTimer() {
   if (S.phase !== 'recording') return;
   const elapsed = Math.max(0, (performance.now() - S.startedAt) / 1000);
-  const m = Math.floor(elapsed / 60);
-  const s = Math.floor(elapsed % 60);
-  el.timer.textContent = `${m}:${String(s).padStart(2, '0')}`;
-  if (elapsed >= 300) stopAndSubmit({ asMurmur: false }); // hard cap: 5 minutes
+  // Matches the macOS capsule: the elapsed time appears only after 30 seconds.
+  if (elapsed >= 30) {
+    const m = Math.floor(elapsed / 60);
+    const s = Math.floor(elapsed % 60);
+    el.duration.textContent = `${m}:${String(s).padStart(2, '0')}`;
+    el.duration.classList.add('show');
+  } else {
+    el.duration.classList.remove('show');
+  }
+  if (elapsed >= 300) stopAndSubmit(); // hard cap: 5 minutes
 }
 
 // --- session lifecycle ----------------------------------------------------------------------
+
+function playCue(kind) {
+  const sound = kind === 'start' ? (S.cfg.startSound || 'none') : (S.cfg.stopSound || 'none');
+  if (!sound || sound === 'none') return;
+  try {
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    if (!Ctx) return;
+    const ctx = new Ctx();
+    const volume = Math.max(0, Math.min(100, Number(S.cfg.soundVolume == null ? 60 : S.cfg.soundVolume))) / 100;
+    const peak = Math.max(0.0002, volume * 0.22);
+    const notes = sound === 'chime'
+      ? (kind === 'start' ? [660, 880] : [880, 660])
+      : [kind === 'start' ? 740 : 520];
+    const now = ctx.currentTime;
+    notes.forEach((freq, index) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.value = freq;
+      const startAt = now + index * 0.085;
+      gain.gain.setValueAtTime(0.0001, startAt);
+      gain.gain.exponentialRampToValueAtTime(peak, startAt + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.0001, startAt + 0.16);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(startAt);
+      osc.stop(startAt + 0.19);
+    });
+    setTimeout(() => { try { ctx.close(); } catch { /* ignore */ } }, 650);
+  } catch { /* sound is optional */ }
+}
+
+async function openMicrophone() {
+  const cfg = S.cfg || {};
+  const base = {
+    channelCount: 1,
+    echoCancellation: cfg.echoCancellation !== false,
+    noiseSuppression: cfg.noiseSuppression !== false,
+    autoGainControl: cfg.autoGainControl !== false,
+  };
+  const tryOne = (deviceId) => navigator.mediaDevices.getUserMedia({
+    audio: deviceId ? { ...base, deviceId: { exact: deviceId } } : base,
+    video: false,
+  });
+  if (cfg.audioInputMode === 'priority' && Array.isArray(cfg.audioPriority) && cfg.audioPriority.length) {
+    for (const device of cfg.audioPriority) {
+      if (!device || !device.id) continue;
+      try { return await tryOne(device.id); } catch { /* try the next microphone */ }
+    }
+  } else if (cfg.audioInputDeviceId) {
+    try { return await tryOne(cfg.audioInputDeviceId); } catch { /* fall back to system default */ }
+  }
+  return tryOne('');
+}
 
 function micError(err) {
   const name = err && err.name;
@@ -271,6 +491,7 @@ function micError(err) {
 async function begin(opts) {
   if (S.phase !== 'idle' && S.phase !== 'done') return;
   cleanupAudio();
+  closeModePop();
   S.session += 1;
   const sid = S.session;
   S.phase = 'starting';
@@ -289,19 +510,21 @@ async function begin(opts) {
   S.liveText = '';
   S.liveClosed = false;
   S.timerId = null;
-  S.waveTimerId = null;
   S.rms = 0;
+  S.waveLevel = 0;
   S.startedAt = 0;
   S.pendingStop = null;
   S.finishing = false;
-
-  el.timer.textContent = '0:00';
+  S.armed = S.mode === 'murmur' || (S.mode === 'dictation' && S.cfg.outputMode === 'murmur');
+  el.stage.dataset.armed = S.armed ? 'true' : 'false';
+  el.duration.textContent = '';
+  el.duration.classList.remove('show');
+  setPreview('');
+  setStatusText('');
+  setExpanded(false);
   configureUi();
   setCardState('starting');
-  setStatus('正在打开麦克风…', '');
-  setPreview('', { placeholder: true });
-  setButtonsEnabled(false);
-  resizeToContent();
+  el.srHint.textContent = '正在打开麦克风…';
 
   let liveRes = null;
   try {
@@ -312,10 +535,7 @@ async function begin(opts) {
 
   let stream;
   try {
-    stream = await navigator.mediaDevices.getUserMedia({
-      audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true },
-      video: false,
-    });
+    stream = await openMicrophone();
   } catch (err) {
     if (S.session !== sid) return;
     failStart(micError(err));
@@ -363,31 +583,33 @@ async function begin(opts) {
 
   S.phase = 'recording';
   S.startedAt = performance.now();
-  S.timerId = setInterval(updateTimer, 120);
-  S.waveTimerId = setInterval(updateWave, 65);
+  S.timerId = setInterval(updateTimer, 200);
+  setPreview('');
+  setExpanded(false);
   setCardState('recording');
-  setStatus(S.mode === 'murmur' ? '正在记录碎碎念…' : (S.mode === 'ask' ? '正在听你的回答…' : '正在聆听…'), hintForMode());
-  setPreview('', { placeholder: true, live: false });
-  setButtonsEnabled(true);
+  playCue('start');
+  el.srHint.textContent = hintForMode();
   try { api.status({ phase: 'recording', mode: S.mode }); } catch { /* ignore */ }
 
   if (S.pendingStop) {
     const pending = S.pendingStop;
     S.pendingStop = null;
     if (pending.action === 'cancel') cancelLocal();
-    else stopAndSubmit({ asMurmur: S.mode === 'murmur' });
+    else stopAndSubmit();
   }
 }
 
 function failStart(message) {
   cleanupAudio();
+  stopWaveLoop();
   closeLiveSafely();
   S.phase = 'done';
   S.finishing = true;
-  setCardState('error');
-  setStatus('无法开始录音', '');
+  setStatusText('');
   setPreview(message);
-  setButtonsEnabled(false);
+  setExpanded(true);
+  setCardState('error');
+  el.srHint.textContent = message;
   try { api.status({ phase: 'error', error: message }); } catch { /* ignore */ }
   try { api.done({ ok: false, cancelled: false, error: message, reason: 'microphone' }); } catch { /* ignore */ }
 }
@@ -396,9 +618,13 @@ function cancelLocal() {
   if (S.phase === 'idle' || S.phase === 'done') return;
   S.session += 1; // invalidate pending async work
   cleanupAudio();
+  stopWaveLoop();
   closeLiveSafely();
+  closeModePop();
   S.phase = 'idle';
   S.finishing = true;
+  setExpanded(false);
+  setPreview('');
   try { api.done({ cancelled: true }); } catch { /* ignore */ }
 }
 
@@ -431,7 +657,7 @@ function buildWav() {
   return buffer;
 }
 
-async function stopAndSubmit({ asMurmur = false } = {}) {
+async function stopAndSubmit() {
   if (S.finishing) return;
   if (S.phase === 'starting') {
     S.pendingStop = { action: 'submit' };
@@ -442,12 +668,16 @@ async function stopAndSubmit({ asMurmur = false } = {}) {
   S.finishing = true;
   S.phase = 'processing';
   const sid = S.session;
+  playCue('stop');
   cleanupAudio();
+  stopWaveLoop();
+  closeModePop();
   flushLive();
+  const effectiveMurmur = S.mode !== 'ask' && S.armed;
+  setExpanded(false);
+  setPreview('');
+  setStatusText('正在转写…');
   setCardState('processing');
-  setStatus('正在识别…', '');
-  setButtonsEnabled(false);
-  const effectiveMurmur = asMurmur || S.mode === 'murmur';
   try { api.status({ phase: 'processing', mode: S.mode, murmur: effectiveMurmur }); } catch { /* ignore */ }
 
   if (S.totalSamples < 1600) {
@@ -510,30 +740,31 @@ async function stopAndSubmit({ asMurmur = false } = {}) {
   else if (hook && hook.route === 'none') route = 'none';
 
   S.phase = 'done';
-  setPreview(data.text, { placeholder: false });
   if (route === 'paste') {
-    setStatus('正在粘贴…', target.appName ? `目标：${target.appName}` : '');
+    setStatusText('正在粘贴…');
     setCardState('processing');
   } else if (route === 'murmur') {
-    setStatus('已存入碎碎念', '可在「碎碎念」里查看');
+    setStatusText('已存入碎碎念');
     setCardState('done');
   } else if (route === 'answer') {
-    setStatus('正在提交回答…', '');
+    setStatusText('正在提交回答…');
     setCardState('processing');
   } else {
-    setStatus('已交给脚本处理', '');
+    setStatusText('已交给脚本处理');
     setCardState('done');
   }
+  el.srHint.textContent = route === 'murmur' ? '已存入碎碎念' : (route === 'answer' ? '正在提交回答' : '识别完成');
   try { api.done({ ok: true, route, text: data.text || '', murmur: effectiveMurmur, data }); } catch { /* ignore */ }
 }
 
 function failDone(message, reason) {
   S.phase = 'done';
   S.finishing = true;
-  setCardState('error');
-  setStatus('识别失败', '');
+  setStatusText('');
   setPreview(message);
-  setButtonsEnabled(false);
+  setExpanded(true);
+  setCardState('error');
+  el.srHint.textContent = message;
   try { api.done({ ok: false, cancelled: false, error: message, reason: reason || 'error' }); } catch { /* ignore */ }
 }
 
@@ -555,7 +786,7 @@ api.onStop((payload) => {
     S.pendingStop = { action: 'submit' };
     return;
   }
-  if (S.phase === 'recording') stopAndSubmit({ asMurmur: S.mode === 'murmur' });
+  if (S.phase === 'recording') stopAndSubmit();
 });
 
 api.onLive((msg) => {
@@ -563,7 +794,13 @@ api.onLive((msg) => {
   if (msg.type === 'text') {
     S.liveText = String(msg.text || '');
     if (S.phase === 'recording') {
-      setPreview(S.liveText, { placeholder: !S.liveText, live: !!S.liveText });
+      if (S.liveText) {
+        setPreview(S.liveText);
+        setExpanded(true);
+      } else {
+        setPreview('');
+        setExpanded(false);
+      }
     }
   } else if (msg.type === 'closed') {
     S.liveClosed = true;
@@ -574,30 +811,62 @@ api.onResult((res) => {
   if (!res) return;
   const route = res.route || 'paste';
   const message = res.message || '';
-  if (res.text) setPreview(res.text, { placeholder: false });
   if (route === 'paste') {
     if (res.pasted) {
-      setStatus('已粘贴 ✓', message || '已送进目标窗口');
+      setStatusText('已粘贴 ✓');
       setCardState('done');
     } else {
-      setStatus('已复制到剪贴板', message || '请手动按 Ctrl+V 粘贴');
+      setStatusText('已复制到剪贴板');
+      if (message) { setPreview(message); setExpanded(true); }
       setCardState('error');
     }
   } else if (route === 'murmur') {
-    setStatus('已存入碎碎念 ✓', message || '可在「碎碎念」里查看');
+    setStatusText('已存入碎碎念 ✓');
     setCardState('done');
   } else if (route === 'ask') {
-    setStatus(res.ok ? '已回复 Agent ✓' : '回复失败', message || '');
+    setStatusText(res.ok ? '已回复 Agent ✓' : '回复失败');
+    if (!res.ok && message) { setPreview(message); setExpanded(true); }
     setCardState(res.ok ? 'done' : 'error');
   } else {
-    setStatus(message || '已完成 ✓', '');
+    setStatusText(message || '已完成 ✓');
     setCardState('done');
   }
 });
 
-el.cancel.addEventListener('click', () => cancelLocal());
-el.murmur.addEventListener('click', () => stopAndSubmit({ asMurmur: true }));
-el.finish.addEventListener('click', () => stopAndSubmit({ asMurmur: S.mode === 'murmur' }));
+// --- controls -------------------------------------------------------------------------------
 
+el.recordBtn.addEventListener('click', () => {
+  if (S.phase === 'recording') stopAndSubmit();
+  else if (S.phase === 'starting' || S.phase === 'processing') cancelLocal();
+});
+
+el.murmurBtn.addEventListener('click', (event) => {
+  event.stopPropagation();
+  if (S.phase !== 'recording' && S.phase !== 'starting') return;
+  S.armed = !S.armed;
+  el.stage.dataset.armed = S.armed ? 'true' : 'false';
+  updateMurmurButton();
+});
+
+el.modeBtn.addEventListener('click', (event) => {
+  event.stopPropagation();
+  if (S.phase !== 'recording' && S.phase !== 'starting') return;
+  if (el.modePop.classList.contains('hidden')) openModePop(); else closeModePop();
+});
+
+el.modePop.addEventListener('click', (event) => {
+  event.stopPropagation();
+  const btn = event.target.closest('[data-mode-id]');
+  if (!btn) return;
+  selectMode(btn.dataset.modeId);
+});
+
+document.addEventListener('click', () => closeModePop());
+window.addEventListener('resize', () => { resizeWaveCanvas(); syncSize(); });
+try {
+  new ResizeObserver(() => { resizeWaveCanvas(); }).observe($('statusArea'));
+} catch { /* ignore */ }
+
+renderModePop();
 setCardState('idle');
-resizeToContent();
+syncSize();
